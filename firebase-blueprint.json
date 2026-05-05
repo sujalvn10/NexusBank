@@ -1,0 +1,220 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Core user data including balance and account details.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email" },
+        "emailVerified": { "type": "boolean", "description": "Whether the user's terminal identity is verified" },
+        "displayName": { "type": "string" },
+        "photoURL": { "type": "string", "description": "Profile picture URL" },
+        "accountNumber": { "type": "string", "description": "Unique generated account number" },
+        "balance": { "type": "number", "description": "Current balance in credits/currency" },
+        "pinHash": { "type": "string", "description": "Hashed 6-digit E-PIN" },
+        "pinAttempts": { "type": "number", "description": "Number of failed PIN attempts" },
+        "pinLocked": { "type": "boolean", "description": "Whether PIN services are locked" },
+        "lastPinFailureAt": { "type": "string", "format": "date-time", "description": "Timestamp of the last failed PIN attempt" },
+        "viewedBroadcasts": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "IDs of system broadcasts viewed and dismissed by the user"
+        },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "preferences": {
+          "type": "object",
+          "properties": {
+            "notifications": {
+              "type": "object",
+              "properties": {
+                "creditSync": { "type": "boolean" },
+                "debitAuth": { "type": "boolean" },
+                "securityWarnings": { "type": "boolean" },
+                "promotions": { "type": "boolean" }
+              }
+            },
+            "privacy": {
+              "type": "object",
+              "properties": {
+                "dataShield": { "type": "boolean" }
+              }
+            },
+            "security": {
+              "type": "object",
+              "properties": {
+                "twoFactorEnabled": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "accountNumber", "balance", "pinHash", "pinAttempts", "pinLocked", "role", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "Administrative Audit Log",
+      "description": "Record of administrative actions for security tracking.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["action", "target", "details", "timestamp"]
+    },
+    "Transaction": {
+      "title": "Transaction Record",
+      "description": "Details of any money movement.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderAccount": { "type": "string" },
+        "senderName": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "receiverAccount": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "amount": { "type": "number" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": ["transfer", "bill_payment", "deposit", "withdrawal"] },
+        "status": { "type": "string", "enum": ["success", "pending", "failed"] },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderAccount", "receiverAccount", "amount", "type", "status", "timestamp"]
+    },
+    "AccountMapping": {
+      "title": "Account Number to UID Mapping",
+      "description": "Helper collection to find a user by account number.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" }
+      },
+      "required": ["uid"]
+    },
+    "Card": {
+      "title": "Virtual Payment Card",
+      "description": "Details of the user's virtual credit/debit card.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "cardNumber": { "type": "string" },
+        "cardHolder": { "type": "string" },
+        "expiry": { "type": "string" },
+        "cvv": { "type": "string" },
+        "type": { "type": "string", "enum": ["VISA", "MASTERCARD"] },
+        "cardClass": { "type": "string", "enum": ["credit", "debit"] },
+        "status": { "type": "string", "enum": ["active", "blocked"] },
+        "requestStatus": { "type": "string", "enum": ["pending", "approved", "declined"] },
+        "limit": { "type": "number" },
+        "balance": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "cardNumber", "cardHolder", "expiry", "cvv", "type", "status", "cardClass", "requestStatus"]
+    },
+    "ConnectionTest": {
+      "title": "Connection Test",
+      "description": "Minimal document for connectivity checks.",
+      "type": "object",
+      "properties": {
+        "status": { "type": "string" }
+      }
+    },
+    "Broadcast": {
+      "title": "System Alert Broadcast",
+      "description": "System-wide administrative messages.",
+      "type": "object",
+      "properties": {
+        "message": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["system_alert"] },
+        "priority": { "type": "string", "enum": ["low", "medium", "high"] }
+      },
+      "required": ["message", "timestamp", "type", "priority"]
+    },
+    "Autopayment": {
+      "title": "Autopayment Schedule",
+      "description": "Recurring utility bill payments",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "billerName": { "type": "string" },
+        "amount": { "type": "number" },
+        "cardId": { "type": "string" },
+        "frequency": { "type": "string", "enum": ["monthly", "weekly"] },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "nextPaymentDate": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "billerName", "amount", "cardId", "frequency", "status", "nextPaymentDate", "createdAt"]
+    },
+    "Notification": {
+      "title": "User Notification",
+      "description": "Alerts and notifications for users",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string", "enum": ["info", "success", "warning", "error"] },
+        "read": { "type": "boolean" },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "message", "type", "read", "timestamp"]
+    },
+    "VerificationCode": {
+      "title": "OTP Verification Code",
+      "description": "Secure alphanumeric code for identity verification.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "code": { "type": "string" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "type": { "type": "string", "enum": ["email_verification"] }
+      },
+      "required": ["userId", "code", "expiresAt", "type", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/test/connection": {
+      "schema": "ConnectionTest",
+      "description": "Diagnostic path"
+    },
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles and specific data"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Global transaction logs"
+    },
+    "/accounts/{accountNumber}": {
+      "schema": "AccountMapping",
+      "description": "Lookup table for account numbers"
+    },
+    "/cards/{cardId}": {
+      "schema": "Card",
+      "description": "User virtual cards"
+    },
+    "/broadcasts/{broadcastId}": {
+      "schema": "Broadcast",
+      "description": "System broadcasts and alerts"
+    },
+    "/audit_logs/{logId}": {
+      "schema": "AuditLog",
+      "description": "Administrative audit trail"
+    },
+    "/autopayments/{autoId}": {
+      "schema": "Autopayment",
+      "description": "User recurring payments"
+    },
+    "/notifications/{notificationId}": {
+      "schema": "Notification",
+      "description": "Individual user alerts and notifications"
+    },
+    "/verification_codes/{codeId}": {
+      "schema": "VerificationCode",
+      "description": "Temporary OTP verification sequences"
+    }
+  }
+}

@@ -1,0 +1,270 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 0. Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'sujaln10101@gmail.com' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    // --- Entity Validations ---
+    function isValidUser(data) {
+      let keys = data.keys();
+      let requiredKeys = ['email', 'displayName', 'accountNumber', 'balance', 'pinHash', 'pinAttempts', 'pinLocked', 'role', 'createdAt'];
+      return keys.hasAll(requiredKeys)
+        && (keys.size() >= 9 && keys.size() <= 15)
+        && data.email is string && data.email.size() <= 256
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.accountNumber is string && data.accountNumber.size() == 10
+        && data.balance is number && data.balance >= 0
+        && data.pinHash is string && data.pinHash.size() <= 128
+        && data.pinAttempts is number && data.pinAttempts >= 0
+        && data.pinLocked is bool
+        && data.role in ['user', 'admin', 'blocked']
+        && data.createdAt is string
+        && (!keys.hasAll(['photoURL']) || data.photoURL is string)
+        && (!keys.hasAll(['preferences']) || data.preferences is map)
+        && (!keys.hasAll(['emailVerified']) || data.emailVerified is bool)
+        && (!keys.hasAll(['lastPinFailureAt']) || data.lastPinFailureAt is string)
+        && (!keys.hasAll(['viewedBroadcasts']) || data.viewedBroadcasts is list);
+    }
+
+    function isValidTransaction(data) {
+      let keys = data.keys();
+      let hasCard = keys.hasAll(['cardId']);
+      let requiredKeys = ['senderId', 'senderAccount', 'senderName', 'receiverId', 'receiverAccount', 'receiverName', 'amount', 'description', 'type', 'status', 'timestamp'];
+      
+      // Dynamic Limit Enforcement
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+      let isVerified = user.get('emailVerified', false) == true;
+      let isCredit = data.get('cardId', null) != null && get(/databases/$(database)/documents/cards/$(data.cardId)).data.cardClass == 'credit';
+      
+      let transactionLimit = data.type == 'deposit' 
+        ? (isVerified && isCredit ? 5000000 : (isVerified ? 100000 : 10000)) 
+        : (isVerified && isCredit ? 5000000 : (isVerified ? 500000 : 50000));
+
+      return keys.hasAll(requiredKeys)
+        && (keys.size() == 11 || (keys.size() == 12 && hasCard))
+        && (data.senderId == request.auth.uid || data.senderId == 'NEXUS_SYSTEM')
+        && data.amount is number && data.amount > 0
+        && data.amount <= transactionLimit
+        && data.status in ['success', 'pending', 'failed']
+        && data.type in ['transfer', 'bill_payment', 'deposit', 'withdrawal']
+        && data.senderId is string && data.senderId.size() <= 64
+        && data.receiverId is string && data.receiverId.size() <= 64
+        && data.description is string && data.description.size() <= 500;
+    }
+
+    function isValidCard(data) {
+      return data.keys().hasAll(['userId', 'cardNumber', 'cardHolder', 'expiry', 'cvv', 'type', 'cardClass', 'status', 'requestStatus', 'limit', 'balance', 'createdAt'])
+        && data.userId == request.auth.uid
+        && data.cardNumber is string
+        && data.cardHolder is string
+        && data.expiry is string
+        && data.cvv is string
+        && data.type in ['VISA', 'MASTERCARD']
+        && data.cardClass in ['credit', 'debit']
+        && data.status in ['active', 'blocked']
+        && data.requestStatus in ['pending', 'approved', 'declined']
+        && data.limit is number
+        && data.balance is number;
+    }
+
+    function isValidBroadcast(data) {
+      return data.keys().hasAll(['message', 'timestamp', 'type', 'priority'])
+        && data.keys().size() == 4
+        && data.message is string && data.message.size() <= 1000
+        && data.timestamp is string
+        && data.type == 'system_alert'
+        && data.priority in ['low', 'medium', 'high'];
+    }
+
+    function isValidAutopayment(data) {
+      let keys = data.keys();
+      let requiredKeys = ['userId', 'billerName', 'amount', 'cardId', 'frequency', 'status', 'nextPaymentDate', 'createdAt'];
+      return keys.hasAll(requiredKeys)
+        && (keys.size() >= 8 && keys.size() <= 12)
+        && data.userId == request.auth.uid
+        && data.billerName is string
+        && data.amount is number
+        && data.frequency in ['monthly', 'weekly']
+        && data.status in ['active', 'paused', 'completed']
+        && data.nextPaymentDate is string
+        && data.createdAt is string
+        && (!keys.hasAll(['receiverId']) || data.receiverId is string)
+        && (!keys.hasAll(['receiverAccount']) || data.receiverAccount is string)
+        && (!keys.hasAll(['type']) || data.type in ['p2p', 'bill']);
+    }
+    
+    function isValidNotification(data) {
+      return data.keys().hasAll(['userId', 'title', 'message', 'type', 'read', 'timestamp'])
+        && data.keys().size() == 6
+        && data.title is string
+        && data.message is string
+        && data.type in ['info', 'success', 'warning', 'error']
+        && data.read is bool
+        && data.timestamp is string;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['action', 'target', 'details', 'timestamp'])
+        && data.keys().size() == 4
+        && data.action is string
+        && data.target is string
+        && data.details is string
+        && data.timestamp is string;
+    }
+
+    function isValidVerificationCode(data) {
+      return data.keys().hasAll(['userId', 'code', 'expiresAt', 'type', 'createdAt'])
+        && data.keys().size() == 5
+        && data.userId == request.auth.uid
+        && data.code is string && data.code.size() == 6
+        && data.expiresAt is string
+        && data.createdAt is string
+        && data.type == 'email_verification';
+    }
+
+    // Connection Test
+    match /test/connection {
+      allow read: if true;
+    }
+
+    // --- Rules ---
+
+    // Users Collection
+    match /users/{userId} {
+      allow get: if isSignedIn(); // Allow profile fetch for transfers (name confirmation)
+      allow list: if isAdmin(); // Only admins can list users
+      
+      allow create: if isOwner(userId) 
+        && isValidUser(incoming()) 
+        && (incoming().role == 'user' || incoming().email == 'sujaln10101@gmail.com') 
+        && (incoming().balance == 0 || (incoming().email == 'sujaln10101@gmail.com' && incoming().balance == 999999));
+        
+      allow update: if (isOwner(userId) && (
+        (incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'email', 'preferences', 'viewedBroadcasts', 'emailVerified'])) 
+        || 
+        (incoming().diff(existing()).affectedKeys().hasOnly(['pinHash']))
+        || 
+        (incoming().diff(existing()).affectedKeys().hasOnly(['balance']))
+        ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['pinAttempts', 'pinLocked', 'lastPinFailureAt']) && 
+         (existing().pinLocked == false || incoming().pinLocked == true))
+      )) || (isSignedIn() && (
+        // Allow others to update balance ONLY for increments (transfers)
+        incoming().diff(existing()).affectedKeys().hasOnly(['balance']) && 
+        incoming().balance > existing().balance
+      )) || isAdmin();
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // Transactions Collection
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && (isOwner(existing().senderId) || isOwner(existing().receiverId) || isAdmin());
+      allow list: if isSignedIn() && (resource.data.senderId == request.auth.uid || resource.data.receiverId == request.auth.uid || isAdmin());
+      
+      allow create: if isSignedIn() 
+        && isValidTransaction(incoming())
+        && (isOwner(incoming().senderId) || (isOwner(incoming().receiverId) && incoming().senderId == 'NEXUS_SYSTEM'));
+        
+      allow update: if isAdmin(); // Only admin can update transaction status manually
+    }
+
+    // Account Mappings
+    match /accounts/{accountNumber} {
+      allow read: if isSignedIn(); // Used to find user by account number for transfers
+      allow create: if isSignedIn() && incoming().uid == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // Cards Collection
+    match /cards/{cardId} {
+      allow get: if isOwner(existing().userId) || isAdmin();
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      
+      allow create: if isSignedIn() 
+        && isValidCard(incoming())
+        && isOwner(incoming().userId)
+        && incoming().requestStatus == 'pending';
+        
+      allow update: if (isOwner(existing().userId) 
+        && existing().requestStatus == 'approved'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'balance']))
+        || (isAdmin() && (
+             incoming().diff(existing()).affectedKeys().hasOnly(['requestStatus']) ||
+             incoming().diff(existing()).affectedKeys().hasOnly(['status']) ||
+             incoming().diff(existing()).affectedKeys().hasOnly(['limit'])
+           ));
+    }
+
+    // Broadcasts Collection
+    match /broadcasts/{broadcastId} {
+      allow read: if isSignedIn();
+      allow create, update: if isAdmin() && isValidBroadcast(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Autopayments Collection
+    match /autopayments/{autoId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidAutopayment(incoming());
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid 
+                    && incoming().userId == resource.data.userId
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'nextPaymentDate']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Notifications Collection
+    match /notifications/{notifId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() && isValidNotification(incoming()); 
+      allow update: if isSignedIn() && resource.data.userId == request.auth.uid 
+                    && incoming().userId == resource.data.userId
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // Audit Logs Collection
+    match /audit_logs/{logId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidAuditLog(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Verification Codes Collection
+    match /verification_codes/{codeId} {
+      allow get, list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isSignedIn() && isValidVerificationCode(incoming());
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+  }
+}
